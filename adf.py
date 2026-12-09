@@ -20,7 +20,11 @@ from pathlib import Path
 import tornado.ioloop
 import tornado.web
 from docx import Document
+from docx.oxml.ns import qn
+from docx.text.paragraph import Paragraph
 
+from io import BytesIO
+from docx.shared import Inches
 
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = Path(r"\\IT-PC2\Scan_Clients\ASYLUM Letters")
@@ -28,6 +32,17 @@ TEMPLATE_DIR = BASE_DIR
 WEB_TEMPLATE_DIR = BASE_DIR / "templates"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
+def insert_screenshot(document, image_bytes: bytes, placeholder: str = "[Screenshot]", width_in: float = 6.0) -> None:
+    """Replace the paragraph holding [Screenshot] with the picture.
+    No image supplied -> placeholder is simply removed."""
+    for p in list(document.element.body.iter(qn("w:p"))):
+        para = Paragraph(p, document._body)
+        if placeholder.lower() not in para.text.lower():
+            continue
+        _clear_paragraph_runs(para)
+        if image_bytes:
+            para.alignment = 1  # centre
+            para.add_run().add_picture(BytesIO(image_bytes), width=Inches(width_in))
 
 @dataclass(frozen=True)
 class DocumentKind:
@@ -49,7 +64,8 @@ DOCUMENT_KINDS = {
     "renewal": DocumentKind("renewal", "Asylum Renewal", "ASYLUM_RENEWAL.docx"),
     "confirmation": DocumentKind("confirmation", "Confirmation Letter", "CONFIRMATION_LETTER.docx"),
     "explainer": DocumentKind("explainer", "Explainer", "Explainer_SHORT_LETTER.docx"),
-    "long": DocumentKind("long", "Explainer Long", "Explainer_LONG_LETTER.docx") 
+    "long": DocumentKind("long", "Explainer Long", "Explainer_LONG_LETTER.docx"), 
+    "test": DocumentKind("test", "ASYLUM_NEW_COMER", "Image_tester.docx")
 }
 
 
@@ -127,26 +143,22 @@ def replace_in_table(table, replacements: dict[str, str]) -> None:
 
 
 def replace_everywhere(document, replacements: dict[str, str]) -> None:
-    for paragraph in document.paragraphs:
-        replace_in_paragraph(paragraph, replacements)
-
-    for table in document.tables:
-        replace_in_table(table, replacements)
+    roots = [document.element.body]
 
     for section in document.sections:
-        header_footers = (
+        for part in (
             section.header,
             section.footer,
             section.first_page_header,
             section.first_page_footer,
             section.even_page_header,
             section.even_page_footer,
-        )
-        for part in header_footers:
-            for paragraph in part.paragraphs:
-                replace_in_paragraph(paragraph, replacements)
-            for table in part.tables:
-                replace_in_table(table, replacements)
+        ):
+            roots.append(part._element)
+
+    for root in roots:
+        for p in root.iter(qn("w:p")):
+            replace_in_paragraph(Paragraph(p, None), replacements)
 
 
 def libreoffice_path() -> str | None:
@@ -206,6 +218,8 @@ def generate_document(
     last_name: str = "",
     identinty_block: str = "",
     identinty_sentence: str = "",
+    reference_number: str = "",
+    screenshot: bytes = b"",
 ) -> tuple[Path, Path | None]:
     words = TITLE_WORDS.get(title, DEFAULT_WORDS)
     if selected_gender == "male":
@@ -249,6 +263,8 @@ def generate_document(
         "[passport number]": passport_number,
         "[Identity Block]": identity_block,
         "[Identity Sentence]": identity_sentence,
+        "[Reference Number]": reference_number,
+        "[reference number]": reference_number,
     }
 
     if kind.key == "renewal":
@@ -270,7 +286,24 @@ def generate_document(
             "[Identity Sentence]": identity_sentence,
         })
 
+    
+    if kind.key == "test":
+        today_ymd = datetime.today().strftime("%Y%m%d")
+        replacements.update({
+            "[Todays date]": today,
+            "[Todays Date]": today,
+            "[Today's Date]": today,
+            "[Date]": today,
+            "[title]": title,
+            "[Applicant Name]": full_names,
+            "[full names]": full_names,
+            "[Full Names]": full_names,
+            "[Reference Number]": reference_number,
+            "[reference number]": reference_number,
+        })
+    
     document = Document(kind.template_path)
+    insert_screenshot(document, screenshot)
     replace_everywhere(document, replacements)
 
     output_path = OUTPUT_DIR / f"{kind.output_stem}_FOR_{safe_filename(full_names)}.docx"
@@ -320,6 +353,9 @@ class GenerateHandler(BaseHandler):
         passport_number = self.get_body_argument("passport_number", "").strip()
         selected_gender = self.get_body_argument("gender", "").strip().lower()
         last_name = self.get_body_argument("last_name", "").strip()
+        reference_number = self.get_body_argument("reference_number", "").strip()
+        shot = self.request.files.get("screenshot")
+        screenshot = shot[0]["body"] if shot else b""
 
         if not application_type:
             application_type = "Asylum Seekers"
@@ -341,6 +377,8 @@ class GenerateHandler(BaseHandler):
                 passport_number,
                 selected_gender,
                 last_name,
+                reference_number=reference_number,
+                screenshot=screenshot,
             )
         except Exception as exc:
             self.set_status(500)

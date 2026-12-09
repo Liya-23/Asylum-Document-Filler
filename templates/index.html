@@ -48,7 +48,11 @@
         --accent-light: #ff9999;
         --accent-glow: rgba(240, 111, 111, 0.22);
       }
-      
+      body[data-kind="test"] {
+        --accent: #38bdf8;
+        --accent-light: #7dd3fc;
+        --accent-glow: rgba(56, 189, 248, 0.22);
+      }
       * { box-sizing: border-box; }
 
       body {
@@ -211,6 +215,21 @@
         opacity: .48;
         cursor: not-allowed;
       }
+
+      .dropzone {
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--accent-glow); }
+.dropzone.has-image { border-style: solid; border-color: var(--accent); }
+.dropzone img { max-width: 100%; max-height: 160px; border-radius: 4px; display: block; margin: 8px auto 0; }
+.dropzone .dz-clear { margin-top: 8px; font-size: 11px; color: var(--danger); text-decoration: underline; }
 
       .btn-dl, .btn-del {
         padding: 6px 12px;
@@ -403,11 +422,17 @@
       <aside class="sidebar">
         <div class="status-note" id="updates">
           <span>
-            <strong>What's new:</strong> Asylum Renewal Letter Fixed...
-
-            Last update: 13:10 27 Oct 2026
-
-          </span>
+  <strong>How to use (Test Letter):</strong>
+  <ol class="updates-list">
+    <li>Create the application on the DHA portal, then open <b>My Applications</b>.</li>
+    <li>Copy the <b>Ref</b> (Ctrl+C).</li>
+    <li>In the app: fill in the names, then paste the Ref into <b>Reference Number</b>.</li>
+    <li>Screenshot the DHA card (<b>Win+Shift+S</b>).</li>
+    <li>Click the <b>Screenshot</b> box and press <b>Ctrl+V</b>.</li>
+    <li>Click <b>Generate Document</b>.</li>
+  </ol>
+  Last update: 11:58 09 Dec 2026
+</span>
         </div>
         <br><br>
         <form class="panel" id="document-form">
@@ -545,8 +570,27 @@
             label: "Date of Birth",
             placeholder: "DD/MM/YYYY",
           },
-        ]
+        ],
 
+        test: [
+          { type: "title", id: "title", label: "Title" },
+          { type: "name_split", label: "Applicant Name" },
+          { type: "text", id: "nationality", label: "Nationality" },
+          {
+            type: "text",
+            id: "dob",
+            label: "Date of Birth",
+            placeholder: "DD/MM/YYYY",
+          },
+          {
+            type: "text",
+            id: "reference_number",
+            label: "Reference Number",
+            placeholder: "IAA-XXXXXX_MAIN",
+          },
+          { type: "screenshot", id: "screenshot_file", label: "Screenshot" },
+          
+        ],
       };
 
       /* -----------------------------
@@ -679,6 +723,23 @@
             });
           }
 
+          if (field.type === "screenshot") {
+            container.appendChild(
+              el(`
+                <div class="field">
+                  <label>${field.label}</label>
+                  <div class="dropzone" id="dropzone" tabindex="0">
+                    <div id="dz-text">Press <b>Ctrl+V</b> to paste a screenshot<br>or drag &amp; drop / click to browse</div>
+                    <img id="dz-preview" hidden>
+                    <div class="dz-clear" id="dz-clear" hidden>Remove</div>
+                    <input id="dz-input" type="file" accept="image/*" hidden>
+                  </div>
+                </div>
+              `),
+            );
+            initDropzone();
+          }
+
         });
       }
 
@@ -787,6 +848,10 @@
                 form.set(elm.id, elm.value.trim());
               }
             });
+            
+          if (screenshotBlob) {
+            form.set("screenshot", screenshotBlob, "screenshot.png");
+          }
 
           form.set("full_names", fullName);
           form.set("last_name", last);
@@ -861,6 +926,64 @@
           win.onload = () => win.print();
         }
       }
+
+            let screenshotBlob = null;
+
+      function setScreenshot(file) {
+        if (!file || !file.type.startsWith("image/")) {
+          toast("Not an image.", true);
+          return;
+        }
+        screenshotBlob = file;
+        const dz = document.getElementById("dropzone");
+        const img = document.getElementById("dz-preview");
+        if (img.src) URL.revokeObjectURL(img.src);
+        img.src = URL.createObjectURL(file);
+        img.hidden = false;
+        document.getElementById("dz-clear").hidden = false;
+        document.getElementById("dz-text").textContent = "Screenshot ready";
+        dz.classList.add("has-image");
+        toast("Screenshot added");
+      }
+
+      function clearScreenshot() {
+        screenshotBlob = null;
+        const img = document.getElementById("dz-preview");
+        if (img.src) URL.revokeObjectURL(img.src);
+        img.removeAttribute("src");
+        img.hidden = true;
+        document.getElementById("dz-clear").hidden = true;
+        document.getElementById("dz-text").innerHTML =
+          "Press <b>Ctrl+V</b> to paste a screenshot<br>or drag &amp; drop / click to browse";
+        document.getElementById("dropzone").classList.remove("has-image");
+      }
+
+      function initDropzone() {
+        const dz = document.getElementById("dropzone");
+        const input = document.getElementById("dz-input");
+
+        dz.addEventListener("click", (e) => {
+          if (e.target.id === "dz-clear") return clearScreenshot();
+          input.click();
+        });
+        input.addEventListener("change", () => setScreenshot(input.files[0]));
+
+        ["dragenter", "dragover"].forEach((ev) =>
+          dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+        ["dragleave", "drop"].forEach((ev) =>
+          dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+        dz.addEventListener("drop", (e) => setScreenshot(e.dataTransfer.files[0]));
+      }
+
+      // Ctrl+V anywhere on the page
+      document.addEventListener("paste", (e) => {
+        if (!document.getElementById("dropzone")) return;
+        const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+        if (!item) return;
+        e.preventDefault();
+        setScreenshot(item.getAsFile());
+      });
+
 
       /* -----------------------------
          INIT
