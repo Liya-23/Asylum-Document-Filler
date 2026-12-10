@@ -49,9 +49,9 @@
         --accent-glow: rgba(240, 111, 111, 0.22);
       }
       body[data-kind="test"] {
-        --accent: #38bdf8;
-        --accent-light: #7dd3fc;
-        --accent-glow: rgba(56, 189, 248, 0.22);
+        --accent: #f472b6;
+        --accent-light: #f9a8d4;
+        --accent-glow: rgba(244, 114, 182, 0.22);
       }
       * { box-sizing: border-box; }
 
@@ -589,7 +589,7 @@
             placeholder: "IAA-XXXXXX_MAIN",
           },
           { type: "screenshot", id: "screenshot_file", label: "Screenshot" },
-          
+          { type: "text", id: "application_date", label: "Application Date", placeholder: "DD/MM/YYYY" },
         ],
       };
 
@@ -628,6 +628,17 @@
         const schema = SCHEMAS[currentKind];
 
         container.innerHTML = "";
+
+        const refInput = document.getElementById("reference_number");
+        if (refInput) {
+          const hint = document.createElement("div");
+          hint.style.cssText = "margin-top:4px;font-size:11px;color:var(--muted)";
+          refInput.after(hint);
+          refInput.addEventListener("input", () => {
+            const base = refInput.value.trim().split("_")[0];
+            hint.textContent = base ? `Main: ${base}_MAIN` : "";
+          });
+        }
 
         if (!schema) {
           container.innerHTML = `
@@ -719,6 +730,24 @@
                 formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
               }
             
+              e.target.value = formatted;
+            });
+          }
+          if (field.id === "application_date") {
+            const input = document.getElementById(field.id);
+            input.setAttribute("maxlength", "10");
+            input.setAttribute("inputmode", "numeric");
+
+            input.addEventListener("input", (e) => {
+              const digits = e.target.value.replace(/\D/g, "").slice(0, 8);
+              let formatted = digits;
+
+              if (digits.length > 4) {
+                formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+              } else if (digits.length > 2) {
+                formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+              }
+
               e.target.value = formatted;
             });
           }
@@ -818,6 +847,16 @@
           if (dob && !/^\d{2}\/\d{2}\/\d{4}$/.test(dob)) {
             toast("Date of Birth must be DD/MM/YYYY", true);
             return;
+          }
+          
+          const appDate = document.getElementById("application_date")?.value.trim();
+          if (appDate) {
+            const m = appDate.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+            const dt = m && new Date(+m[3], +m[2] - 1, +m[1]);
+            if (!m || dt.getFullYear() !== +m[3] || dt.getMonth() !== +m[2] - 1 || dt.getDate() !== +m[1]) {
+              toast("Application Date must be a valid DD/MM/YYYY", true);
+              return;
+            }
           }
 
           const title = document.getElementById("title")?.value || "";

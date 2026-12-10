@@ -65,7 +65,7 @@ DOCUMENT_KINDS = {
     "confirmation": DocumentKind("confirmation", "Confirmation Letter", "CONFIRMATION_LETTER.docx"),
     "explainer": DocumentKind("explainer", "Explainer", "Explainer_SHORT_LETTER.docx"),
     "long": DocumentKind("long", "Explainer Long", "Explainer_LONG_LETTER.docx"), 
-    "test": DocumentKind("test", "ASYLUM_NEW_COMER", "Image_tester.docx")
+    "test": DocumentKind("test", "ASYLUM_NEW_COMER", "ASYLUM_NEWCOMER_LETTER.docx")
 }
 
 
@@ -204,6 +204,18 @@ def convert_to_pdf(docx_path: Path) -> Path | None:
     pdf_path = docx_path.with_suffix(".pdf")
     return pdf_path if pdf_path.exists() else None
 
+def format_long_date(value: str) -> str:
+    """'10/12/2026' -> '10 December 2026'. Returns '' if empty/invalid."""
+    try:
+        d = datetime.strptime(value.strip(), "%d/%m/%Y")
+    except ValueError:
+        return ""
+    return f"{d.day} {d:%B %Y}"
+
+def to_main_reference(ref: str) -> str:
+    """'IAA-LY4C2L_001' -> 'IAA-LY4C2L_MAIN'. Empty stays empty."""
+    base = ref.strip().split("_", 1)[0].strip()
+    return f"{base}_MAIN" if base else ""
 
 def generate_document(
     kind: DocumentKind,
@@ -220,6 +232,7 @@ def generate_document(
     identinty_sentence: str = "",
     reference_number: str = "",
     screenshot: bytes = b"",
+    application_date: str = "",
 ) -> tuple[Path, Path | None]:
     words = TITLE_WORDS.get(title, DEFAULT_WORDS)
     if selected_gender == "male":
@@ -300,6 +313,10 @@ def generate_document(
             "[Full Names]": full_names,
             "[Reference Number]": reference_number,
             "[reference number]": reference_number,
+            "[Main Reference]": to_main_reference(reference_number),
+            "[main reference]": to_main_reference(reference_number),
+            "[application date]": format_long_date(application_date),
+            "[Application Date]": format_long_date(application_date),
         })
     
     document = Document(kind.template_path)
@@ -356,6 +373,7 @@ class GenerateHandler(BaseHandler):
         reference_number = self.get_body_argument("reference_number", "").strip()
         shot = self.request.files.get("screenshot")
         screenshot = shot[0]["body"] if shot else b""
+        application_date = self.get_body_argument("application_date", "").strip()
 
         if not application_type:
             application_type = "Asylum Seekers"
@@ -379,6 +397,7 @@ class GenerateHandler(BaseHandler):
                 last_name,
                 reference_number=reference_number,
                 screenshot=screenshot,
+                application_date=application_date,
             )
         except Exception as exc:
             self.set_status(500)
