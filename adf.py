@@ -65,7 +65,8 @@ DOCUMENT_KINDS = {
     "confirmation": DocumentKind("confirmation", "Confirmation Letter", "CONFIRMATION_LETTER.docx"),
     "explainer": DocumentKind("explainer", "Explainer", "Explainer_SHORT_LETTER.docx"),
     "long": DocumentKind("long", "Explainer Long", "Explainer_LONG_LETTER.docx"), 
-    "test": DocumentKind("test", "ASYLUM_NEW_COMER", "ASYLUM_NEWCOMER_LETTER.docx")
+    "test": DocumentKind("test", "ASYLUM_NEW_COMER", "ASYLUM_NEWCOMER_LETTER.docx"),    
+    "guide": DocumentKind("guide", "Simple English Guide", "SIMPLE_ENGLISH_GUIDE.docx"),
 }
 
 
