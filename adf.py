@@ -279,6 +279,8 @@ def generate_document(
         "[Identity Sentence]": identity_sentence,
         "[Reference Number]": reference_number,
         "[reference number]": reference_number,
+        "[Main Reference]": to_main_reference(reference_number),
+        "[main reference]": to_main_reference(reference_number),
     }
 
     if kind.key == "renewal":
@@ -301,25 +303,25 @@ def generate_document(
         })
 
     # done fixed the 
-        if kind.key == "test":
-            today_ymd = datetime.today().strftime("%Y%m%d")
-            replacements.update({
-                "[Todays date]": today,
-                "[Todays Date]": today,
-                "[Today's Date]": today,
-                "[Date]": today,
-                "[title]": title,
-                "[Applicant Name]": full_names,
-                "[full names]": full_names,
-                "[Full Names]": full_names,
-                "[Reference Number]": reference_number,
-                "[reference number]": reference_number,
-                "[Main Reference]": to_main_reference(reference_number),
-                "[main reference]": to_main_reference(reference_number),
-                "[Application Date]": format_long_date(application_date),
-                "[application date]": format_long_date(application_date),
-                
-            })
+    if kind.key == "test":
+        today_ymd = datetime.today().strftime("%Y%m%d")
+        replacements.update({
+            "[Todays date]": today,
+            "[Todays Date]": today,
+            "[Today's Date]": today,
+            "[Date]": today,
+            "[title]": title,
+            "[Applicant Name]": full_names,
+            "[full names]": full_names,
+            "[Full Names]": full_names,
+            "[Reference Number]": reference_number,
+            "[reference number]": reference_number,
+            "[Main Reference]": to_main_reference(reference_number),
+            "[main reference]": to_main_reference(reference_number),
+            "[Application Date]": format_long_date(application_date),
+            "[application date]": format_long_date(application_date),
+            
+        })
     
     document = Document(kind.template_path)
     insert_screenshot(document, screenshot)
@@ -400,6 +402,7 @@ class GenerateHandler(BaseHandler):
                 reference_number=reference_number,
                 screenshot=screenshot,
                 application_date=application_date,
+                
             )
         except Exception as exc:
             self.set_status(500)
