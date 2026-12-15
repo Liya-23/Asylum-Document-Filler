@@ -221,6 +221,28 @@
         opacity: .48;
         cursor: not-allowed;
       }
+      .dropzone img { cursor: zoom-in; }
+
+      .modal { 
+        position: fixed; inset: 0; 
+        z-index: 50; 
+        display: grid; 
+        place-items: center; 
+        background: rgba(0,0,0,.75); 
+      }
+      .modal[hidden] { display: none; }
+
+      .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; max-width: 94vw; }
+
+      .modal-box canvas { display: block; max-width: 100%; cursor: crosshair; border-radius: 4px; touch-action: none; }
+
+      .modal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+
+      .modal-bar label { margin: 0; }
+
+      .modal-bar input[type="range"] { width: 160px; min-height: 0; padding: 0; }
+
+      .modal-hint { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 
       .dropzone {
         border: 2px dashed var(--line);
@@ -444,14 +466,19 @@
       <aside class="sidebar">
         <div class="status-note" id="updates">
           <span>
-  <strong>How to use (Test Letter):</strong>
-  <ol class="updates-list">
-    <li>Fixed Reference number</li><br>
-    <li>Fixed Application Date</li>
-    <li></li>
-  </ol>
-  Last update: 11:58 09 Dec 2026
-</span>
+            <strong>What's new: Screenshot crop &amp; resize</strong>
+            <ol class="updates-list">
+              <li>Press <b>Ctrl+V</b> to paste the DHA screenshot into the Screenshot box.</li>
+              <li>Click the pasted image to open the editor.</li>
+              <li>Drag a box over the part you want to keep (crop).</li>
+              <li>Set <b>Width in letter</b> with the slider (2.0" to 6.5").</li>
+              <li><b>Reset</b> clears the crop. <b>Cancel</b> or <b>Esc</b> closes without changes.</li>
+              <li>Click <b>Apply</b>. The preview updates.</li>
+              <li>To redo it, click the image again. The editor always starts from the original, so quality is kept.</li>
+              <li>Click <b>Generate Document</b>. The image sits on page 7 in the letter.</li>
+            </ol>
+            Last update: 13:28 15 Dec 2026
+          </span>
         </div>
         <br><br>
         <form class="panel" id="document-form">
@@ -495,6 +522,20 @@
     </div>
 
     <div id="toast"></div>
+
+    <div class="modal" id="editor" hidden>
+      <div class="modal-box">
+        <div class="modal-hint">Drag on the image to crop. Esc to cancel.</div>
+        <canvas id="ed-canvas"></canvas>
+        <div class="modal-bar">
+          <label for="ed-width">Width in letter: <b id="ed-width-val">6.0</b>"</label>
+          <input id="ed-width" type="range" min="2" max="6.5" step="0.1" value="6">
+          <button type="button" class="button secondary" id="ed-reset">Reset</button>
+          <button type="button" class="button secondary" id="ed-cancel">Cancel</button>
+          <button type="button" class="button" id="ed-apply">Apply</button>
+        </div>
+      </div>
+    </div>
 
     <script>
       let currentKind = "{{ current_kind.key }}"
@@ -664,7 +705,7 @@
         const schema = SCHEMAS[currentKind];
 
         container.innerHTML = "";
-
+        
         const refInput = document.getElementById("reference_number");
         if (refInput) {
           const hint = document.createElement("div");
@@ -926,6 +967,7 @@
             
           if (screenshotBlob) {
             form.set("screenshot", screenshotBlob, "screenshot.png");
+            form.set("screenshot_width", String(screenshotWidth));
           }
 
           form.set("full_names", fullName);
@@ -1002,27 +1044,32 @@
         }
       }
 
-            let screenshotBlob = null;
+            let originalBlob = null;   // full-res paste, never modified
+      let screenshotBlob = null; // what gets sent (original or cropped)
+      let screenshotWidth = 6.0; // inches in the letter
+
+      function showPreview(blob) {
+        const img = document.getElementById("dz-preview");
+        if (img.src) URL.revokeObjectURL(img.src);
+        img.src = URL.createObjectURL(blob);
+        img.hidden = false;
+        document.getElementById("dz-clear").hidden = false;
+        document.getElementById("dz-text").textContent = "Click the image to crop / resize";
+        document.getElementById("dropzone").classList.add("has-image");
+      }
 
       function setScreenshot(file) {
         if (!file || !file.type.startsWith("image/")) {
           toast("Not an image.", true);
           return;
         }
-        screenshotBlob = file;
-        const dz = document.getElementById("dropzone");
-        const img = document.getElementById("dz-preview");
-        if (img.src) URL.revokeObjectURL(img.src);
-        img.src = URL.createObjectURL(file);
-        img.hidden = false;
-        document.getElementById("dz-clear").hidden = false;
-        document.getElementById("dz-text").textContent = "Screenshot ready";
-        dz.classList.add("has-image");
+        originalBlob = screenshotBlob = file;
+        showPreview(file);
         toast("Screenshot added");
       }
 
       function clearScreenshot() {
-        screenshotBlob = null;
+        originalBlob = screenshotBlob = null;
         const img = document.getElementById("dz-preview");
         if (img.src) URL.revokeObjectURL(img.src);
         img.removeAttribute("src");
@@ -1039,6 +1086,7 @@
 
         dz.addEventListener("click", (e) => {
           if (e.target.id === "dz-clear") return clearScreenshot();
+          if (e.target.id === "dz-preview") return openEditor();
           input.click();
         });
         input.addEventListener("change", () => setScreenshot(input.files[0]));
@@ -1050,15 +1098,123 @@
         dz.addEventListener("drop", (e) => setScreenshot(e.dataTransfer.files[0]));
       }
 
-      // Ctrl+V anywhere on the page
+      // Ctrl+V anywhere on the page (ignored while the editor is open)
       document.addEventListener("paste", (e) => {
         if (!document.getElementById("dropzone")) return;
+        if (!document.getElementById("editor").hidden) return;
         const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
         if (!item) return;
         e.preventDefault();
         setScreenshot(item.getAsFile());
       });
 
+      /* ---------- crop / resize editor ---------- */
+
+      const editor = document.getElementById("editor");
+      const cv = document.getElementById("ed-canvas");
+      const cx = cv.getContext("2d");
+      const ed = { img: null, scale: 1, sel: null, start: null };
+
+      function openEditor() {
+        if (!originalBlob) return;
+        const url = URL.createObjectURL(originalBlob);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          ed.img = img;
+          ed.sel = null;
+          ed.scale = Math.min(
+            (window.innerWidth * 0.85) / img.width,
+            (window.innerHeight * 0.6) / img.height,
+            1,
+          );
+          cv.width = Math.round(img.width * ed.scale);
+          cv.height = Math.round(img.height * ed.scale);
+          document.getElementById("ed-width").value = screenshotWidth;
+          document.getElementById("ed-width-val").textContent = screenshotWidth.toFixed(1);
+          editor.hidden = false;
+          drawEditor();
+        };
+        img.src = url;
+      }
+
+      function drawEditor() {
+        cx.clearRect(0, 0, cv.width, cv.height);
+        cx.drawImage(ed.img, 0, 0, cv.width, cv.height);
+        if (!ed.sel) return;
+        const { x, y, w, h } = ed.sel;
+        cx.fillStyle = "rgba(0,0,0,.55)";
+        cx.fillRect(0, 0, cv.width, y);
+        cx.fillRect(0, y + h, cv.width, cv.height - y - h);
+        cx.fillRect(0, y, x, h);
+        cx.fillRect(x + w, y, cv.width - x - w, h);
+        cx.strokeStyle = "#fff";
+        cx.lineWidth = 2;
+        cx.strokeRect(x, y, w, h);
+      }
+
+      function canvasPoint(e) {
+        const r = cv.getBoundingClientRect();
+        return {
+          x: Math.min(Math.max((e.clientX - r.left) * (cv.width / r.width), 0), cv.width),
+          y: Math.min(Math.max((e.clientY - r.top) * (cv.height / r.height), 0), cv.height),
+        };
+      }
+
+      cv.addEventListener("pointerdown", (e) => {
+        cv.setPointerCapture(e.pointerId);
+        ed.start = canvasPoint(e);
+        ed.sel = null;
+      });
+      cv.addEventListener("pointermove", (e) => {
+        if (!ed.start) return;
+        const p = canvasPoint(e);
+        ed.sel = {
+          x: Math.min(ed.start.x, p.x),
+          y: Math.min(ed.start.y, p.y),
+          w: Math.abs(p.x - ed.start.x),
+          h: Math.abs(p.y - ed.start.y),
+        };
+        drawEditor();
+      });
+      cv.addEventListener("pointerup", () => { ed.start = null; });
+
+      document.getElementById("ed-width").addEventListener("input", (e) => {
+        document.getElementById("ed-width-val").textContent = Number(e.target.value).toFixed(1);
+      });
+      document.getElementById("ed-reset").addEventListener("click", () => {
+        ed.sel = null;
+        drawEditor();
+      });
+      document.getElementById("ed-cancel").addEventListener("click", () => { editor.hidden = true; });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !editor.hidden) editor.hidden = true;
+      });
+
+      document.getElementById("ed-apply").addEventListener("click", () => {
+        screenshotWidth = Number(document.getElementById("ed-width").value);
+
+        if (!ed.sel || ed.sel.w < 10 || ed.sel.h < 10) {
+          screenshotBlob = originalBlob; // no crop = full image
+          showPreview(originalBlob);
+          editor.hidden = true;
+          return;
+        }
+
+        // crop from the FULL-RES original
+        const s = ed.sel, k = 1 / ed.scale;
+        const out = document.createElement("canvas");
+        out.width = Math.round(s.w * k);
+        out.height = Math.round(s.h * k);
+        out.getContext("2d").drawImage(
+          ed.img, s.x * k, s.y * k, s.w * k, s.h * k, 0, 0, out.width, out.height,
+        );
+        out.toBlob((blob) => {
+          screenshotBlob = blob;
+          showPreview(blob);
+          editor.hidden = true;
+        }, "image/png");
+      });
 
       /* -----------------------------
          INIT

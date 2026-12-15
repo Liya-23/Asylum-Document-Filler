@@ -234,6 +234,8 @@ def generate_document(
     reference_number: str = "",
     screenshot: bytes = b"",
     application_date: str = "",
+    screenshot_width: float = 6.0,
+
 ) -> tuple[Path, Path | None]:
     words = TITLE_WORDS.get(title, DEFAULT_WORDS)
     if selected_gender == "male":
@@ -324,7 +326,7 @@ def generate_document(
         })
     
     document = Document(kind.template_path)
-    insert_screenshot(document, screenshot)
+    insert_screenshot(document, screenshot, width_in=screenshot_width)
     replace_everywhere(document, replacements)
 
     output_path = OUTPUT_DIR / f"{kind.output_stem}_FOR_{safe_filename(full_names)}.docx"
@@ -378,6 +380,13 @@ class GenerateHandler(BaseHandler):
         shot = self.request.files.get("screenshot")
         screenshot = shot[0]["body"] if shot else b""
         application_date = self.get_body_argument("application_date", "").strip()
+        
+        try:
+            screenshot_width = min(
+                max(float(self.get_body_argument("screenshot_width", "6")), 2.0), 6.5
+            )
+        except ValueError:
+            screenshot_width = 6.0
 
         if not application_type:
             application_type = "Asylum Seekers"
@@ -402,12 +411,12 @@ class GenerateHandler(BaseHandler):
                 reference_number=reference_number,
                 screenshot=screenshot,
                 application_date=application_date,
-                
+                screenshot_width=screenshot_width,
             )
         except Exception as exc:
             self.set_status(500)
             self.write({"ok": False, "error": str(exc)})
-            return
+            return      
 
         self.write(
             {
